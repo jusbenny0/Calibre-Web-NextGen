@@ -12,7 +12,7 @@ from flask import session as flask_session
 from .cw_login import current_user
 from flask_babel import format_date
 from flask_babel import gettext as _
-from sqlalchemy.sql.expression import func, not_, and_, or_, text, true
+from sqlalchemy.sql.expression import func, not_, and_, or_, text, true, exists
 from sqlalchemy.sql.functions import coalesce
 
 from .unicode_collation import locale_sort_key
@@ -238,10 +238,25 @@ def adv_search_serie(q, include_series_inputs, exclude_series_inputs):
     return q
 
 def adv_search_shelf(q, include_shelf_inputs, exclude_shelf_inputs):
-    q = q.outerjoin(ub.BookShelf, db.Books.id == ub.BookShelf.book_id)\
-        .filter(or_(ub.BookShelf.shelf == None, ub.BookShelf.shelf.notin_(exclude_shelf_inputs)))
-    if len(include_shelf_inputs) > 0:
-        q = q.filter(ub.BookShelf.shelf.in_(include_shelf_inputs))
+    if not include_shelf_inputs and not exclude_shelf_inputs:
+        return q
+    visibility = ub.Shelf.is_public == 1
+    if current_user.is_authenticated and not current_user.is_anonymous:
+        visibility = or_(visibility, ub.Shelf.user_id == int(current_user.id))
+    if include_shelf_inputs:
+        q = q.filter(exists().where(
+            ub.BookShelf.book_id == db.Books.id,
+            ub.BookShelf.shelf == ub.Shelf.id,
+            ub.BookShelf.shelf.in_(include_shelf_inputs),
+            visibility,
+        ))
+    if exclude_shelf_inputs:
+        q = q.filter(~exists().where(
+            ub.BookShelf.book_id == db.Books.id,
+            ub.BookShelf.shelf == ub.Shelf.id,
+            ub.BookShelf.shelf.in_(exclude_shelf_inputs),
+            visibility,
+        ))
     return q
 
 def extend_search_term(searchterm,
