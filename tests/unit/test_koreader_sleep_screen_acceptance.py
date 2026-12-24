@@ -975,3 +975,37 @@ def test_device_report_with_sync_switched_off_is_a_503_not_a_server_error(world)
 
     assert response.status_code == 503
     assert response.get_json()["message"] == "KOReader sync is disabled"
+
+
+@pytest.mark.parametrize("synced_library_first", [False, True])
+def test_device_report_makes_share_my_place_available(world, synced_library_first):
+    """A reader that has not pushed a place yet still gets the checkbox (#2693).
+
+    The library sync registers it without proof that it can honor the choice,
+    because older plugins don't name themselves on progress requests. Every
+    plugin that sends the device report does.
+    """
+    _add_user(world, "ada")
+    if synced_library_first:
+        response = world.client.get(
+            "/kosync/syncs/library",
+            headers=world.device_headers("ada", "sleep-screen-password", "new-reader"),
+        )
+        assert response.status_code == 200
+        world.session.expire_all()
+        assert device_registry.place_control(world.session.query(ub.Device).one()) == "always_shared"
+
+    assert _report(world, "ada", "new-reader").status_code == 200
+
+    world.session.expire_all()
+    assert device_registry.place_control(world.session.query(ub.Device).one()) == "per_device"
+
+
+def test_device_report_survives_a_failed_observation_of_a_known_device(world):
+    """Recording the header is best effort: a known reader still syncs its screen."""
+    _add_user(world, "ada")
+    _register_device(world, "ada", "known-reader")
+    world.monkeypatch.setattr(
+        device_registry, "register_koreader_device_best_effort", lambda **_kwargs: None)
+
+    assert _report(world, "ada", "known-reader").status_code == 200

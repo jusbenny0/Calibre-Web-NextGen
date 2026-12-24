@@ -31,12 +31,15 @@ def _context(*, register=False):
     if identity is None:
         return None, error('not_found', 'Device not found', 404)
     device = device_registry.find_koreader_device(user_id=user.id, device_id=identity[1])
-    if device is None and register:
+    if register:
+        # Every plugin with sleep screens also names itself on its progress
+        # requests, so the device can offer Share my place right away.
         internal = device_registry.register_koreader_device_best_effort(
-            user_id=user.id, device_id=identity[1], device_name=identity[0])
-        if internal is None:
+            user_id=user.id, device_id=identity[1], device_name=identity[0], header_seen=True)
+        if internal is not None:
+            device = ub.session.get(ub.Device, internal)
+        elif device is None:
             return None, error('sleep_screen_unavailable', 'Device registration failed', 503)
-        device = ub.session.get(ub.Device, internal)
     if device is None:
         return None, error('not_found', 'Device not found', 404)
     # Resolution may return a previously loaded identity relationship; refresh
@@ -64,7 +67,7 @@ def report_sleep_screen_device():
         if blocked is not None and blocked.status_code != 404:
             return blocked
         report = screens.validate_report(request.get_json(silent=True))
-        if device is None:
+        if device is None or device.cwng_header_seen_at is None:
             device, blocked = _context(register=True)
             if blocked is not None:
                 return blocked
