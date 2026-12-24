@@ -186,3 +186,36 @@ def test_sql_prefilter_does_not_group_distinct_primary_authors(sqlite_dup):
     session.commit()
 
     assert dup.find_duplicate_candidate_ids_sql(use_title=True, use_author=True) == {1, 3}
+
+
+def test_sql_prefilter_matches_titles_differing_only_in_punctuation(sqlite_dup):
+    """The prefilter must keep every pair the Python step groups, so its title
+    key has to fold punctuation and accents the same way."""
+    dup, Books, session = sqlite_dup
+    session.add_all([
+        Books(id=1, title="The Book!", author_sort="Doe, Jane"),
+        Books(id=2, title="The Book", author_sort="Doe, Jane"),
+        Books(id=3, title="Doe, Jane, The--Book", author_sort="Doe, Jane & Roe, Sam"),
+        Books(id=4, title="Café® Stories", author_sort="Doe, Jane"),
+        Books(id=5, title="Cafe Stories", author_sort="Doe, Jane"),
+        Books(id=6, title="The Book: Part 1", author_sort="Doe, Jane"),
+        Books(id=7, title="The Book: Part 2", author_sort="Doe, Jane"),
+        Books(id=8, title="The Book", author_sort="Doe, John"),
+    ])
+    session.commit()
+
+    assert dup.find_duplicate_candidate_ids_sql(use_title=True, use_author=True) == {1, 2, 3, 4, 5}
+    assert dup.find_duplicate_candidate_ids_sql(use_title=True, use_author=False) == {1, 2, 4, 5, 8}
+
+
+def test_sql_prefilter_min_book_id_keeps_groups_with_a_new_book(sqlite_dup):
+    dup, Books, session = sqlite_dup
+    session.add_all([
+        Books(id=1, title="Old", author_sort="Doe, Jane"),
+        Books(id=2, title="Old", author_sort="Doe, Jane"),
+        Books(id=3, title="New!", author_sort="Doe, Jane"),
+        Books(id=4, title="New", author_sort="Doe, Jane"),
+    ])
+    session.commit()
+
+    assert dup.find_duplicate_candidate_ids_sql(True, True, min_book_id=4) == {3, 4}

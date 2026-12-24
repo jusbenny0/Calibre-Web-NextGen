@@ -6,7 +6,7 @@
 
 from flask import Blueprint, jsonify, request, abort
 from flask_babel import gettext as _
-from sqlalchemy import func, case, or_
+from sqlalchemy import func, and_, case, or_
 from sqlalchemy.sql.expression import true
 from sqlalchemy.orm import joinedload
 from datetime import datetime, timezone
@@ -822,52 +822,40 @@ def find_duplicate_candidate_ids_sql(use_title, use_author, user_id=None, min_bo
 
     log.debug("[cwa-duplicates] Using SQL hybrid prefilter (candidate IDs)")
 
-    # Note: these GROUP BY fields are evaluated by SQLite at query time; they are not cached
-    # groupings in memory. We only use this query to prefilter candidate IDs.
-    group_by_fields = []
-
-    norm_title = None
+    # SQLite extracts the primary author and strips an "Author, " title prefix.
+    # The grouping happens below, because SQL can't apply the punctuation and
+    # accent folding that decides whether two titles match.
+    key_fields = []
     primary_author = None
 
     if use_author:
-        norm_author_sort = func.lower(func.trim(func.coalesce(db.Books.author_sort, 'unknown')))
+        author_sort = func.trim(func.coalesce(db.Books.author_sort, 'unknown'))
         primary_author = case(
-            (func.instr(norm_author_sort, '&') > 0,
-             func.trim(func.substr(norm_author_sort, 1, func.instr(norm_author_sort, '&') - 1))),
-            else_=norm_author_sort
+            (func.instr(author_sort, '&') > 0,
+             func.trim(func.substr(author_sort, 1, func.instr(author_sort, '&') - 1))),
+            else_=author_sort
         )
-        group_by_fields.append(primary_author)
+        key_fields.append(func.lower(primary_author))
 
     if use_title:
-        norm_title = func.lower(func.trim(func.coalesce(db.Books.title, 'untitled')))
+        title = func.trim(func.coalesce(db.Books.title, 'untitled'))
         if primary_author is not None:
-            author_prefix = primary_author + ', '
-            norm_title = case(
-                (norm_title.like(author_prefix + '%'),
-                 func.trim(func.substr(norm_title, func.length(primary_author) + 3))),
-                else_=norm_title
+            title = case(
+                # The comma check skips the Python-backed lower() for most titles.
+                (and_(func.instr(title, ',') > 0,
+                      func.lower(title).like(func.lower(primary_author) + ', %')),
+                 func.substr(title, func.length(primary_author) + 3)),
+                else_=title
             )
-        group_by_fields.append(norm_title)
+        key_fields.append(title)
 
-    max_id_field = func.max(db.Books.id).label('max_book_id')
-
-    query = (calibre_db.session.query(
-                func.count(func.distinct(db.Books.id)).label('book_count'),
-                func.group_concat(func.distinct(db.Books.id)).label('book_ids_str'),
-                max_id_field
-            )
-            .select_from(db.Books)
+    query = (calibre_db.session.query(db.Books.id, *key_fields)
             # Duplicate discovery deliberately spans the global archive; the
             # helper still applies every other restriction for this user.
             .filter(get_common_filters(
                 user_id=user_id,
                 allow_show_global=True,
-            ))
-            .group_by(*group_by_fields)
-            .having(func.count(func.distinct(db.Books.id)) > 1))
-
-    if min_book_id is not None:
-        query = query.having(max_id_field >= int(min_book_id))
+            )))
 
     try:
         log.debug("[cwa-duplicates] Executing SQL prefilter query (min_book_id=%s)...", min_book_id)
@@ -877,11 +865,16 @@ def find_duplicate_candidate_ids_sql(use_title, use_author, user_id=None, min_bo
         log.error("[cwa-duplicates] Hybrid prefilter SQL failed: %s", str(e))
         return None
 
+    book_ids_by_key = {}
+    for book_id, *key in results:
+        if use_title:
+            key[-1] = normalize_text_for_duplicates(key[-1], default="untitled")
+        book_ids_by_key.setdefault(tuple(key), set()).add(book_id)
+
     candidate_ids = set()
-    for row in results:
-        if not row.book_ids_str:
-            continue
-        candidate_ids.update(int(bid) for bid in row.book_ids_str.split(',') if bid)
+    for book_ids in book_ids_by_key.values():
+        if len(book_ids) > 1 and (min_book_id is None or max(book_ids) >= int(min_book_id)):
+            candidate_ids.update(book_ids)
 
     log.debug("[cwa-duplicates] Hybrid prefilter returned %s candidate books", len(candidate_ids))
     return candidate_ids
