@@ -822,9 +822,9 @@ def find_duplicate_candidate_ids_sql(use_title, use_author, user_id=None, min_bo
 
     log.debug("[cwa-duplicates] Using SQL hybrid prefilter (candidate IDs)")
 
-    # Note: these GROUP BY fields are evaluated by SQLite at query time; they are not cached
-    # groupings in memory. We only use this query to prefilter candidate IDs.
-    group_by_fields = []
+    # SQLite builds the author and title keys. The grouping happens below, because SQL
+    # can't apply the punctuation folding that decides whether two titles match.
+    key_fields = []
 
     norm_title = None
     primary_author = None
@@ -836,7 +836,8 @@ def find_duplicate_candidate_ids_sql(use_title, use_author, user_id=None, min_bo
              func.trim(func.substr(norm_author_sort, 1, func.instr(norm_author_sort, '&') - 1))),
             else_=norm_author_sort
         )
-        group_by_fields.append(primary_author)
+        # Transliterating "日本人" leaves a trailing space, which only the "&" branch trims.
+        key_fields.append(func.trim(primary_author))
 
     if use_title:
         norm_title = func.lower(func.trim(func.coalesce(db.Books.title, 'untitled')))
@@ -847,41 +848,42 @@ def find_duplicate_candidate_ids_sql(use_title, use_author, user_id=None, min_bo
                  func.trim(func.substr(norm_title, func.length(primary_author) + 3))),
                 else_=norm_title
             )
-        group_by_fields.append(norm_title)
+        key_fields.append(norm_title)
 
-    max_id_field = func.max(db.Books.id).label('max_book_id')
-
-    query = (calibre_db.session.query(
-                func.count(func.distinct(db.Books.id)).label('book_count'),
-                func.group_concat(func.distinct(db.Books.id)).label('book_ids_str'),
-                max_id_field
-            )
-            .select_from(db.Books)
+    query = (calibre_db.session.query(db.Books.id, db.Books.title, *key_fields)
             # Duplicate discovery deliberately spans the global archive; the
             # helper still applies every other restriction for this user.
             .filter(get_common_filters(
                 user_id=user_id,
                 allow_show_global=True,
-            ))
-            .group_by(*group_by_fields)
-            .having(func.count(func.distinct(db.Books.id)) > 1))
+            )))
 
-    if min_book_id is not None:
-        query = query.having(max_id_field >= int(min_book_id))
-
+    first_id_by_key = {}
+    duplicate_ids_by_key = {}
     try:
         log.debug("[cwa-duplicates] Executing SQL prefilter query (min_book_id=%s)...", min_book_id)
-        results = query.all()
-        log.debug("[cwa-duplicates] SQL prefilter query completed, got %s result rows", len(results))
+        for book_id, title, *key in query.yield_per(1000):
+            title_keys = {""}
+            if use_title:
+                # lower() also transliterates, so "Café®" becomes "cafe(r)". Look the
+                # book up by its stored title too, as the Python step doesn't do that.
+                sql_title = key.pop()
+                title_keys = {normalize_text_for_duplicates(sql_title)}
+                if not title or title.lower() != sql_title:
+                    title_keys.add(normalize_text_for_duplicates(title, default="untitled"))
+            for title_key in title_keys:
+                book_key = (*key, title_key)
+                first_id = first_id_by_key.setdefault(book_key, book_id)
+                if first_id != book_id:
+                    duplicate_ids_by_key.setdefault(book_key, {first_id}).add(book_id)
     except Exception as e:
         log.error("[cwa-duplicates] Hybrid prefilter SQL failed: %s", str(e))
         return None
 
     candidate_ids = set()
-    for row in results:
-        if not row.book_ids_str:
-            continue
-        candidate_ids.update(int(bid) for bid in row.book_ids_str.split(',') if bid)
+    for book_ids in duplicate_ids_by_key.values():
+        if min_book_id is None or max(book_ids) >= int(min_book_id):
+            candidate_ids.update(book_ids)
 
     log.debug("[cwa-duplicates] Hybrid prefilter returned %s candidate books", len(candidate_ids))
     return candidate_ids

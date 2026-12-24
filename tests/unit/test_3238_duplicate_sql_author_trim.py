@@ -14,12 +14,14 @@ separate single-book groups and dropped both, causing hybrid scans and
 ``get_unresolved_duplicate_count`` to miss the duplicate pair.
 """
 
+import ast
 import importlib.util
 import pathlib
 import sys
 from types import ModuleType, SimpleNamespace
 
 import pytest
+import unidecode
 from sqlalchemy import Column, Integer, String, create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 from sqlalchemy.sql.expression import true
@@ -186,3 +188,83 @@ def test_sql_prefilter_does_not_group_distinct_primary_authors(sqlite_dup):
     session.commit()
 
     assert dup.find_duplicate_candidate_ids_sql(use_title=True, use_author=True) == {1, 3}
+
+
+def _use_production_lower(session):
+    """Register ``cps.db.lcase`` as SQLite's lower(), as the app does. The stubs
+    above replace ``cps.db``, so the function is taken from its source."""
+    source = (pathlib.Path(__file__).resolve().parents[2] / "cps" / "db.py").read_text(encoding="utf-8")
+    lcase = next(node for node in ast.parse(source).body
+                 if isinstance(node, ast.FunctionDef) and node.name == "lcase")
+    namespace = {"unidecode": unidecode}
+    exec(compile(ast.Module(body=[lcase], type_ignores=[]), "cps/db.py", "exec"), namespace)
+    session.connection().connection.driver_connection.create_function("lower", 1, namespace["lcase"])
+
+
+def test_sql_prefilter_matches_titles_differing_only_in_punctuation(sqlite_dup):
+    """The prefilter must keep the pairs the Python step groups, so its title
+    key has to fold punctuation and accents the same way."""
+    dup, Books, session = sqlite_dup
+    _use_production_lower(session)
+    session.add_all([
+        Books(id=1, title="The Book!", author_sort="Doe, Jane"),
+        Books(id=2, title="The Book", author_sort="Doe, Jane"),
+        Books(id=3, title="Doe, Jane, The--Book", author_sort="Doe, Jane & Roe, Sam"),
+        Books(id=4, title="Café® Stories", author_sort="Doe, Jane"),
+        Books(id=5, title="Cafe Stories", author_sort="Doe, Jane"),
+        Books(id=6, title="The Book: Part 1", author_sort="Doe, Jane"),
+        Books(id=7, title="The Book: Part 2", author_sort="Doe, Jane"),
+        Books(id=8, title="The Book", author_sort="Doe, John"),
+    ])
+    session.commit()
+
+    assert dup.find_duplicate_candidate_ids_sql(use_title=True, use_author=True) == {1, 2, 3, 4, 5}
+    assert dup.find_duplicate_candidate_ids_sql(use_title=True, use_author=False) == {1, 2, 4, 5, 8}
+
+
+def test_sql_prefilter_handles_transliterated_authors(sqlite_dup):
+    """lower() turns the one-character author ``Ⅷ`` into ``viii``, so the title
+    prefix has to be matched and cut on the same transliterated text. It also
+    leaves a trailing space after ``日本人``."""
+    dup, Books, session = sqlite_dup
+    _use_production_lower(session)
+    session.add_all([
+        Books(id=1, title="Viii, Deep", author_sort="Ⅷ"),
+        Books(id=2, title="Deep", author_sort="Ⅷ"),
+        Books(id=3, title="日本語", author_sort="日本人"),
+        Books(id=4, title="日本語", author_sort="日本人 & Roe, Sam"),
+    ])
+    session.commit()
+
+    assert dup.find_duplicate_candidate_ids_sql(use_title=True, use_author=True) == {1, 2, 3, 4}
+
+
+def test_sql_prefilter_keeps_blank_titles_apart_from_missing_ones(sqlite_dup):
+    """A title of only spaces matches a title of only punctuation. A missing or
+    empty title matches ``Untitled`` instead."""
+    dup, Books, session = sqlite_dup
+    _use_production_lower(session)
+    session.add_all([
+        Books(id=1, title=" ", author_sort="Doe, Jane"),
+        Books(id=2, title="!", author_sort="Doe, Jane"),
+        Books(id=3, title=" ", author_sort="Roe, Sam"),
+        Books(id=4, title=None, author_sort="Roe, Sam"),
+        Books(id=5, title="", author_sort="Poe, Ann"),
+        Books(id=6, title="Untitled", author_sort="Poe, Ann"),
+    ])
+    session.commit()
+
+    assert dup.find_duplicate_candidate_ids_sql(use_title=True, use_author=True) == {1, 2, 5, 6}
+
+
+def test_sql_prefilter_min_book_id_keeps_groups_with_a_new_book(sqlite_dup):
+    dup, Books, session = sqlite_dup
+    session.add_all([
+        Books(id=1, title="Old", author_sort="Doe, Jane"),
+        Books(id=2, title="Old", author_sort="Doe, Jane"),
+        Books(id=3, title="New!", author_sort="Doe, Jane"),
+        Books(id=4, title="New", author_sort="Doe, Jane"),
+    ])
+    session.commit()
+
+    assert dup.find_duplicate_candidate_ids_sql(True, True, min_book_id=4) == {3, 4}
