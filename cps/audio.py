@@ -62,9 +62,10 @@ def get_audio_file_info(tmp_file_path, original_file_extension, original_file_na
                 tmp_cover_name = os.path.join(os.path.dirname(tmp_file_path), 'cover.jpg')
                 cover_info = mutagen.flac.Picture(base64.b64decode(cover_data[0]))
                 cover.cover_processing(tmp_file_path, cover_info.data, "." + cover_info.mime[-3:])
-            if hasattr(audio_file, "pictures"):
-                cover_info = audio_file.pictures[0]
-                for dat in audio_file.pictures:
+            pictures = getattr(audio_file, "pictures", ())
+            if pictures:
+                cover_info = pictures[0]
+                for dat in pictures:
                     if dat.type == mutagen.id3.PictureType.COVER_FRONT:
                         cover_info = dat
                         break
