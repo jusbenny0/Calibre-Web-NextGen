@@ -137,7 +137,7 @@ CWNG is built on CWA and adds the changes listed in [`CHANGES-vs-upstream.md`](C
 - [Reading status](docs/reading-status.md), [ratings](docs/personal-book-ratings.md) and [private reviews](docs/private-book-reviews.md) kept per account.
 - All your highlights and notes [in one export](docs/highlights-export.md), as a file or from a script that asks only for what changed.
 - Sharper covers for high-DPI e-readers, a [cover designer](docs/cover-designer.md) for books that have none, and [ISBN lookup inside book files](docs/file-isbn.md).
-- [Service tokens](docs/service-tokens.md) so an invitation service such as Wizarr can create and manage reader accounts, but not administrators or anyone who can change your library.
+- [Service tokens](docs/service-tokens.md) so an invitation service such as Wizarr can create and manage reader accounts, but not administrators, or anyone who can change your library unless you allow it.
 - [Book sources (Beta)](docs/book-sources.md): request books from OPDS catalogs and Newznab/Torznab indexers and have them imported through the normal ingest. New UI only, off by default.
 - A Docker healthcheck that also fails when the library database, the ingest service or the metadata-change service is down.
 - An update helper in the app that gives the exact update command for your setup.
@@ -517,7 +517,7 @@ CWNG ships no Calibre plugins, but it loads the ones you install: the same `.zip
    docker logs calibre-web 2>&1 | grep "Registered Calibre plugin"
    ```
 
-Plugins that need keys or an account (DeDRM wants your device keys, ACSM Input an Adobe login) keep their settings in files next to the zips. Set the plugin up in Calibre desktop first, then copy its settings files (for example `plugins/dedrm.json` or the `plugins/DeACSM/` folder) from your desktop Calibre configuration into the container's `plugins/` folder and restart.
+Plugins that need keys or an account (DeDRM wants your device keys, ACSM Input a ByteBooks ID) keep their settings in files next to the zips. Set the plugin up in Calibre desktop first, then copy its settings files (for example `plugins/dedrm.json` or the `plugins/ACSMInput/` folder) from your desktop Calibre configuration into the container's `plugins/` folder and restart. If you still use DeACSM, see [Moving from DeACSM to ACSM Input](docs/calibre-plugins.md#moving-from-deacsm-to-acsm-input) before June 2027.
 
 #### Adding or updating a plugin after first setup
 
@@ -836,35 +836,35 @@ Completion refreshes automatically on every push to `main`, via [`scripts/genera
 | Language | Completion | Strings | Fuzzy |
 |---|---|---:|---:|
 | English (source) | 100% | source | n/a |
-| French (`fr`) | `████████████████████` 98% | 4711/4790 | 0 |
-| Portuguese (`pt`) | `████████████████████` 98% | 4707/4790 | 0 |
-| Hungarian (`hu`) | `██████████████████░░` 92% | 4418/4790 | 0 |
-| Chinese (Simplified, China) (`zh_Hans_CN`) | `██████████████████░░` 92% | 4397/4790 | 0 |
-| German (`de`) | `██████████████████░░` 92% | 4397/4790 | 0 |
-| Slovak (`sk`) | `██████████████████░░` 92% | 4398/4790 | 0 |
-| Russian (`ru`) | `█████████████████░░░` 85% | 4054/4790 | 0 |
-| ca (`ca`) | `█████████████████░░░` 85% | 4054/4790 | 0 |
-| Dutch (`nl`) | `████████████████░░░░` 78% | 3759/4790 | 277 |
-| Swedish (`sv`) | `██████████████░░░░░░` 68% | 3264/4790 | 0 |
-| Italian (`it`) | `█████████████░░░░░░░` 64% | 3076/4790 | 0 |
-| Spanish (`es`) | `█████████████░░░░░░░` 64% | 3061/4790 | 0 |
-| Chinese (Traditional, Taiwan) (`zh_Hant_TW`) | `███████████░░░░░░░░░` 55% | 2646/4790 | 170 |
-| Polish (`pl`) | `███████████░░░░░░░░░` 53% | 2557/4790 | 0 |
-| Arabic (`ar`) | `██████░░░░░░░░░░░░░░` 30% | 1454/4790 | 0 |
-| Portuguese (Brazil) (`pt_BR`) | `██████░░░░░░░░░░░░░░` 30% | 1417/4790 | 294 |
-| Japanese (`ja`) | `██████░░░░░░░░░░░░░░` 28% | 1320/4790 | 232 |
-| Slovenian (`sl`) | `█████░░░░░░░░░░░░░░░` 25% | 1216/4790 | 299 |
-| Korean (`ko`) | `████░░░░░░░░░░░░░░░░` 20% | 965/4790 | 253 |
-| Galician (`gl`) | `███░░░░░░░░░░░░░░░░░` 15% | 702/4790 | 339 |
-| Indonesian (`id`) | `███░░░░░░░░░░░░░░░░░` 15% | 703/4790 | 340 |
-| Greek (`el`) | `██░░░░░░░░░░░░░░░░░░` 11% | 535/4790 | 377 |
-| Czech (`cs`) | `██░░░░░░░░░░░░░░░░░░` 11% | 507/4790 | 386 |
-| Ukrainian (`uk`) | `██░░░░░░░░░░░░░░░░░░` 10% | 476/4790 | 355 |
-| Norwegian (`no`) | `██░░░░░░░░░░░░░░░░░░` 10% | 461/4790 | 414 |
-| Vietnamese (`vi`) | `██░░░░░░░░░░░░░░░░░░` 10% | 455/4790 | 335 |
-| Finnish (`fi`) | `██░░░░░░░░░░░░░░░░░░` 8% | 387/4790 | 368 |
-| Turkish (`tr`) | `█░░░░░░░░░░░░░░░░░░░` 7% | 321/4790 | 366 |
-| Khmer (`km`) | `█░░░░░░░░░░░░░░░░░░░` 5% | 239/4790 | 327 |
+| Dutch (`nl`) | `████████████████████` 100% | 5021/5021 | 0 |
+| French (`fr`) | `████████████████████` 100% | 5021/5021 | 0 |
+| Portuguese (`pt`) | `███████████████████░` 94% | 4697/5021 | 0 |
+| Hungarian (`hu`) | `██████████████████░░` 88% | 4409/5021 | 0 |
+| Chinese (Simplified, China) (`zh_Hans_CN`) | `█████████████████░░░` 87% | 4388/5021 | 0 |
+| German (`de`) | `█████████████████░░░` 87% | 4388/5021 | 0 |
+| Slovak (`sk`) | `█████████████████░░░` 87% | 4389/5021 | 0 |
+| Russian (`ru`) | `████████████████░░░░` 81% | 4045/5021 | 0 |
+| ca (`ca`) | `████████████████░░░░` 81% | 4045/5021 | 0 |
+| Swedish (`sv`) | `█████████████░░░░░░░` 65% | 3255/5021 | 0 |
+| Italian (`it`) | `████████████░░░░░░░░` 61% | 3067/5021 | 0 |
+| Spanish (`es`) | `████████████░░░░░░░░` 61% | 3052/5021 | 0 |
+| Chinese (Traditional, Taiwan) (`zh_Hant_TW`) | `██████████░░░░░░░░░░` 52% | 2638/5021 | 170 |
+| Polish (`pl`) | `██████████░░░░░░░░░░` 51% | 2549/5021 | 0 |
+| Arabic (`ar`) | `██████░░░░░░░░░░░░░░` 29% | 1450/5021 | 0 |
+| Portuguese (Brazil) (`pt_BR`) | `██████░░░░░░░░░░░░░░` 28% | 1411/5021 | 293 |
+| Japanese (`ja`) | `█████░░░░░░░░░░░░░░░` 26% | 1317/5021 | 231 |
+| Slovenian (`sl`) | `█████░░░░░░░░░░░░░░░` 24% | 1214/5021 | 298 |
+| Korean (`ko`) | `████░░░░░░░░░░░░░░░░` 19% | 964/5021 | 252 |
+| Galician (`gl`) | `███░░░░░░░░░░░░░░░░░` 14% | 701/5021 | 338 |
+| Indonesian (`id`) | `███░░░░░░░░░░░░░░░░░` 14% | 702/5021 | 339 |
+| Greek (`el`) | `██░░░░░░░░░░░░░░░░░░` 11% | 534/5021 | 376 |
+| Czech (`cs`) | `██░░░░░░░░░░░░░░░░░░` 10% | 506/5021 | 385 |
+| Ukrainian (`uk`) | `██░░░░░░░░░░░░░░░░░░` 10% | 476/5021 | 354 |
+| Norwegian (`no`) | `██░░░░░░░░░░░░░░░░░░` 9% | 462/5021 | 412 |
+| Vietnamese (`vi`) | `██░░░░░░░░░░░░░░░░░░` 9% | 454/5021 | 334 |
+| Finnish (`fi`) | `██░░░░░░░░░░░░░░░░░░` 8% | 386/5021 | 367 |
+| Turkish (`tr`) | `█░░░░░░░░░░░░░░░░░░░` 6% | 321/5021 | 364 |
+| Khmer (`km`) | `█░░░░░░░░░░░░░░░░░░░` 5% | 239/5021 | 325 |
 <!-- TRANSLATION_STATUS_END -->
 
 </details>
@@ -885,7 +885,7 @@ Governance: [`GOVERNANCE.md`](GOVERNANCE.md). Contribution details: [`CONTRIBUTI
 ## Supporting the project
 
 <!-- funding-stats:start (regenerate with scripts/funding-stats.sh; do not hand-edit) -->
-Since May 2026: **188 releases, 673 merged pull requests, 262 issues closed, and 155 contributors credited by name.**
+Since May 2026: **264 releases, 2065 merged pull requests, 867 issues closed, and 210 contributors credited by name.**
 <!-- funding-stats:end -->
 
 Nothing here is paywalled, and nothing ever will be: no sponsor-only features, no private Discord, no early access, no "pro" tier. Every line is GPL-3.0-or-later and free whether you contribute or not. Sponsorship keeps the work going.
